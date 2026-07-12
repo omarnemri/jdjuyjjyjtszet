@@ -1,0 +1,451 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: REPs cyber security training platform API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: auth
+    description: Registration, login, and logout for the manual-approval account flow
+  - name: me
+    description: Current-user profile, contract acceptance, and own history
+  - name: admin
+    description: Owner-only user approval and forensic log access
+  - name: terminal
+    description: Simulated terminal execution
+  - name: chat
+    description: Team chat history (live messages are delivered over WebSocket)
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a new account
+      description: >
+        Creates the account with status "pending" (or "approved" if the email matches the
+        configured owner). No verification email or code is ever sent — approval is granted
+        manually by the Owner from the admin dashboard.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Log in with email and password
+      description: Fails with 403 unless the account status is "approved". Sets a session cookie on success.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Log out and clear the session
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResult"
+
+  /me:
+    get:
+      operationId: getMe
+      tags: [me]
+      summary: Get the current authenticated user's profile
+      description: Auto-provisions a local user record on first call, linked to the authenticated identity.
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /me/contract-accept:
+    post:
+      operationId: acceptContract
+      tags: [me]
+      summary: Record legal contract acceptance for the current user
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /me/logs:
+    get:
+      operationId: getMyLogs
+      tags: [me]
+      summary: List the current user's own command history
+      responses:
+        "200":
+          description: List of the current user's command log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CommandLog"
+
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags: [admin]
+      summary: List all registered users (owner only)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UserStatus"
+      responses:
+        "200":
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  /admin/users/{id}/approve:
+    post:
+      operationId: approveUser
+      tags: [admin]
+      summary: Approve a pending user (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /admin/users/{id}/reject:
+    post:
+      operationId: rejectUser
+      tags: [admin]
+      summary: Reject a pending user (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /admin/stats:
+    get:
+      operationId: getAdminStats
+      tags: [admin]
+      summary: Summary counts for the admin dashboard (owner only)
+      responses:
+        "200":
+          description: Aggregate counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStats"
+
+  /admin/logs:
+    get:
+      operationId: listAllLogs
+      tags: [admin]
+      summary: List every command log entry across all users, most recent first (owner only)
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of command log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CommandLog"
+
+  /terminal/execute:
+    post:
+      operationId: executeCommand
+      tags: [terminal]
+      summary: Execute a simulated terminal command and log it for forensics
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandInput"
+      responses:
+        "200":
+          description: Simulated command output
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+
+  /chat/messages:
+    get:
+      operationId: listChatMessages
+      tags: [chat]
+      summary: List the most recent Team Chat messages
+      description: >
+        Returns the last 100 messages, oldest first. New messages after the initial
+        load arrive over the WebSocket "chat:message" event.
+      responses:
+        "200":
+          description: Recent chat messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    UserStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    RegisterInput:
+      type: object
+      required:
+        - username
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-zA-Z0-9_.-]+$"
+        email:
+          type: string
+          minLength: 3
+          maxLength: 200
+        password:
+          type: string
+          minLength: 8
+          maxLength: 200
+
+    LoginInput:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 200
+        password:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    LogoutResult:
+      type: object
+      required:
+        - success
+      properties:
+        success:
+          type: boolean
+
+    UserRole:
+      type: string
+      enum: [user, admin]
+
+    User:
+      type: object
+      required:
+        - id
+        - username
+        - email
+        - role
+        - status
+        - contractAccepted
+        - createdAt
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          $ref: "#/components/schemas/UserRole"
+        status:
+          $ref: "#/components/schemas/UserStatus"
+        contractAccepted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminStats:
+      type: object
+      required:
+        - totalUsers
+        - pendingUsers
+        - approvedUsers
+        - rejectedUsers
+        - totalCommands
+        - commandsToday
+      properties:
+        totalUsers:
+          type: integer
+        pendingUsers:
+          type: integer
+        approvedUsers:
+          type: integer
+        rejectedUsers:
+          type: integer
+        totalCommands:
+          type: integer
+        commandsToday:
+          type: integer
+
+    CommandLog:
+      type: object
+      required:
+        - id
+        - userId
+        - username
+        - command
+        - output
+        - ipAddress
+        - createdAt
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        username:
+          type: string
+        command:
+          type: string
+        output:
+          type: string
+        ipAddress:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    CommandInput:
+      type: object
+      required:
+        - command
+      properties:
+        command:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    CommandResult:
+      type: object
+      required:
+        - output
+        - createdAt
+      properties:
+        output:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ChatMessage:
+      type: object
+      required:
+        - id
+        - userId
+        - username
+        - content
+        - createdAt
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        username:
+          type: string
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
